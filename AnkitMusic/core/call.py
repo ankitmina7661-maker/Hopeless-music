@@ -48,6 +48,90 @@ async def _clear_(chat_id):
     await remove_active_chat(chat_id)
 
 
+# ---------------- AUTOPLAY ----------------
+autoplay_chats = set()      # chats where /autoplay is ON
+autoplay_history = {}       # chat_id -> list of already played video ids
+
+
+def _autoplay_cookie_file():
+    data = os.getenv("YT_COOKIES")
+    if not data:
+        return None
+    path = "/tmp/yt_cookies.txt"
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(data.replace("\\n", "\n"))
+        return path
+    except Exception:
+        return None
+
+
+def _autoplay_search(title, played):
+    import yt_dlp
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+    }
+    cf = _autoplay_cookie_file()
+    if cf:
+        opts["cookiefile"] = cf
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch10:{title}", download=False)
+    for e in (info or {}).get("entries") or []:
+        vid = e.get("id")
+        dur = e.get("duration")
+        if not vid or vid in played or not dur:
+            continue
+        if dur < 30 or dur > config.DURATION_LIMIT:
+            continue
+        return {"id": vid, "title": e.get("title") or "Unknown", "duration": int(dur)}
+    return None
+
+
+async def _autoplay_fill(chat_id, popped):
+    """Queue is empty: add one new song if autoplay is ON. Returns True if added."""
+    try:
+        if chat_id not in autoplay_chats or not popped:
+            return False
+        if "index_" in str(popped.get("file", "")):
+            return False
+        played = autoplay_history.setdefault(chat_id, [])
+        last_id = popped.get("vidid")
+        if last_id and last_id not in played:
+            played.append(last_id)
+        loop = asyncio.get_event_loop()
+        found = await loop.run_in_executor(
+            None, _autoplay_search, popped.get("title", ""), played
+        )
+        if not found:
+            return False
+        played.append(found["id"])
+        del played[:-30]
+        streamtype = "video" if str(popped.get("streamtype")) == "video" else "audio"
+        entry = {
+            "title": found["title"].title(),
+            "dur": seconds_to_min(found["duration"]),
+            "streamtype": streamtype,
+            "by": "Autoplay",
+            "user_id": popped.get("user_id", 0),
+            "chat_id": popped["chat_id"],
+            "file": f"vid_{found['id']}",
+            "vidid": found["id"],
+            "seconds": found["duration"] - 3,
+            "played": 0,
+        }
+        db[chat_id].append(entry)
+        config.autoclean.append(entry["file"])
+        return True
+    except Exception as e:
+        print("AUTOPLAY ERROR:", repr(e))
+        return False
+# ------------------------------------------
+
+
 class Call(PyTgCalls):
     def __init__(self):
         self.userbot1 = Client(
@@ -341,8 +425,9 @@ class Call(PyTgCalls):
                 await set_loop(chat_id, loop)
             await auto_clean(popped)
             if not check:
-                await _clear_(chat_id)
-                return await client.leave_group_call(chat_id)
+                if not await _autoplay_fill(chat_id, popped):
+                    await _clear_(chat_id)
+                    return await client.leave_group_call(chat_id)
         except:
             try:
                 await _clear_(chat_id)
