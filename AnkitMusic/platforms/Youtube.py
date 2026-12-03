@@ -45,6 +45,7 @@ def _ytdlp_info(query):
         "skip_download": True,
         "extract_flat": "in_playlist",
         "noplaylist": True,
+        "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
     }
     cf = _cookie_file()
     if cf:
@@ -85,6 +86,7 @@ def _ytdlp_download(video_id, audio=True):
             "geo_bypass": True,
             "nocheckcertificate": True,
             "retries": 3,
+            "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
         }
         if not audio:
             opts["merge_output_format"] = "mp4"
