@@ -62,32 +62,51 @@ def _ytdlp_download(video_id, audio=True):
     os.makedirs("downloads", exist_ok=True)
     url = f"https://www.youtube.com/watch?v={video_id}"
     if audio:
-        fmt = "bestaudio/best"
+        fmt_list = [
+            "bestaudio[ext=m4a]/bestaudio/best",
+            "bestaudio/best",
+            "best",
+        ]
     else:
-        fmt = "bestvideo[height<=720]+bestaudio/best[height<=720]/best"
-    opts = {
-        "format": fmt,
-        "outtmpl": "downloads/%(id)s.%(ext)s",
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "geo_bypass": True,
-        "nocheckcertificate": True,
-        "retries": 3,
-    }
-    if not audio:
-        opts["merge_output_format"] = "mp4"
+        fmt_list = [
+            "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720]",
+            "bestvideo[height<=720]+bestaudio/best[height<=720]",
+            "best",
+        ]
     cf = _cookie_file()
-    if cf:
-        opts["cookiefile"] = cf
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        path = ydl.prepare_filename(info)
-    if not audio:
-        base = os.path.splitext(path)[0]
-        if os.path.exists(base + ".mp4"):
-            path = base + ".mp4"
-    return path if os.path.exists(path) else None
+    last_err = None
+    for fmt in fmt_list:
+        opts = {
+            "format": fmt,
+            "outtmpl": "downloads/%(id)s.%(ext)s",
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "geo_bypass": True,
+            "nocheckcertificate": True,
+            "retries": 3,
+        }
+        if not audio:
+            opts["merge_output_format"] = "mp4"
+        if cf:
+            opts["cookiefile"] = cf
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                path = ydl.prepare_filename(info)
+            if not audio:
+                base = os.path.splitext(path)[0]
+                if os.path.exists(base + ".mp4"):
+                    path = base + ".mp4"
+            if os.path.exists(path):
+                return path
+        except Exception as e:
+            last_err = e
+            print("yt-dlp format", repr(fmt), "failed:", e)
+            continue
+    if last_err:
+        raise last_err
+    return None
 
 
 async def get_file_from_api(video_id, audio=True):
