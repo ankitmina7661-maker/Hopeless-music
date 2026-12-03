@@ -1,6 +1,9 @@
+import asyncio
+
 import uvloop
 
 uvloop.install()
+asyncio.set_event_loop(asyncio.new_event_loop())
 
 from pyrogram import Client, errors
 from pyrogram.enums import ChatMemberStatus, ParseMode
