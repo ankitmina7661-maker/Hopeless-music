@@ -233,8 +233,12 @@ class YouTubeAPI:
             link = link.split("&")[0]
         query = link if re.search(self.regex, link) else f"ytsearch1:{link}"
         loop = asyncio.get_event_loop()
-        info = await loop.run_in_executor(None, _ytdlp_info, query)
-        vidid = info["id"]
+        try:
+            info = await loop.run_in_executor(None, _ytdlp_info, query)
+            vidid = info["id"]
+        except Exception as e:
+            print("TRACK ERROR:", repr(e))
+            raise
         title = info.get("title") or "Unknown"
         yturl = f"https://www.youtube.com/watch?v={vidid}"
         thumbs = info.get("thumbnails") or []
