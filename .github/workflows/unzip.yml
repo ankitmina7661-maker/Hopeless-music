@@ -1,0 +1,23 @@
+name: Unzip project
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip into folders and clean up
+        run: |
+          unzip -q AnkitMusic-bot-lean.zip
+          cp -a AnkitMusic-bot/. .
+          rm -rf AnkitMusic-bot AnkitMusic-bot-lean.zip
+          rm -f AnkitMusic--* strings--* restore_folders.py
+          rm -f Dockerfile.txt Procfile.txt setup.txt start.txt sample.env.txt
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Unzip project with folders" || echo "nothing to commit"
+          git push
