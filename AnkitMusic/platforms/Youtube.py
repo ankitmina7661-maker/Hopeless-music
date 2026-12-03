@@ -12,28 +12,92 @@ from youtubesearchpython.__future__ import VideosSearch
 from AnkitMusic.utils.database import is_on_off
 from AnkitMusic.utils.formatters import time_to_seconds
 
-# ============== CONFIGURE YOUR API ==============
-YOUR_API_URL = "http://45.38.42.10:8000"
-YOUR_API_KEY = "10968cc13c074e53b3039b8eead672fd"            # <--- Change me!
-# ================================================
+# ---------- local yt-dlp helpers (no third-party API) ----------
+def _cookie_file():
+    """Optional: put the full cookies.txt text in the YT_COOKIES variable."""
+    data = os.getenv("YT_COOKIES")
+    if not data:
+        return None
+    path = "/tmp/yt_cookies.txt"
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(data.replace("\\n", "\n"))
+        return path
+    except Exception:
+        return None
+
+
+def _fmt_duration(seconds):
+    if not seconds:
+        return None
+    seconds = int(seconds)
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def _ytdlp_info(query):
+    import yt_dlp
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+        "noplaylist": True,
+    }
+    cf = _cookie_file()
+    if cf:
+        opts["cookiefile"] = cf
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(query, download=False)
+    if info and info.get("entries"):
+        info = info["entries"][0]
+    return info
+
+
+def _ytdlp_download(video_id, audio=True):
+    import yt_dlp
+
+    os.makedirs("downloads", exist_ok=True)
+    url = f"https://www.youtube.com/watch?v={video_id}"
+    if audio:
+        fmt = "bestaudio/best"
+    else:
+        fmt = "bestvideo[height<=720]+bestaudio/best[height<=720]/best"
+    opts = {
+        "format": fmt,
+        "outtmpl": "downloads/%(id)s.%(ext)s",
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "geo_bypass": True,
+        "nocheckcertificate": True,
+        "retries": 3,
+    }
+    if not audio:
+        opts["merge_output_format"] = "mp4"
+    cf = _cookie_file()
+    if cf:
+        opts["cookiefile"] = cf
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        path = ydl.prepare_filename(info)
+    if not audio:
+        base = os.path.splitext(path)[0]
+        if os.path.exists(base + ".mp4"):
+            path = base + ".mp4"
+    return path if os.path.exists(path) else None
+
 
 async def get_file_from_api(video_id, audio=True):
-    endpoint = "/download/audio" if audio else "/download/video"
-    url = f"{YOUR_API_URL}{endpoint}"
-    params = {"video_id": video_id}
-    headers = {"x-api-key": YOUR_API_KEY}
-    async with httpx.AsyncClient(timeout=180) as client:
-        response = await client.get(url, params=params, headers=headers)
-        if response.status_code == 200:
-            ext = "mp3" if audio else "mp4"
-            os.makedirs("downloads", exist_ok=True)
-            file_path = f"downloads/{video_id}.{ext}"
-            with open(file_path, "wb") as f:
-                f.write(response.content)
-            return file_path
-        else:
-            print("API Error:", response.status_code, response.text)
-            return None
+    loop = asyncio.get_event_loop()
+    try:
+        return await loop.run_in_executor(None, _ytdlp_download, video_id, audio)
+    except Exception as e:
+        print("yt-dlp download error:", e)
+        return None
+
 
 class YouTubeAPI:
     def __init__(self):
@@ -167,18 +231,23 @@ class YouTubeAPI:
             link = self.base + link
         if "&" in link:
             link = link.split("&")[0]
-        results = VideosSearch(link, limit=1)
-        for result in (await results.next())["result"]:
-            title = result["title"]
-            duration_min = result["duration"]
-            vidid = result["id"]
-            yturl = result["link"]
-            thumbnail = result["thumbnails"][0]["url"].split("?")[0]
+        query = link if re.search(self.regex, link) else f"ytsearch1:{link}"
+        loop = asyncio.get_event_loop()
+        info = await loop.run_in_executor(None, _ytdlp_info, query)
+        vidid = info["id"]
+        title = info.get("title") or "Unknown"
+        yturl = f"https://www.youtube.com/watch?v={vidid}"
+        thumbs = info.get("thumbnails") or []
+        thumbnail = (
+            thumbs[-1]["url"].split("?")[0]
+            if thumbs
+            else f"https://i.ytimg.com/vi/{vidid}/hqdefault.jpg"
+        )
         track_details = {
             "title": title,
             "link": yturl,
             "vidid": vidid,
-            "duration_min": duration_min,
+            "duration_min": _fmt_duration(info.get("duration")),
             "thumb": thumbnail,
         }
         return track_details, vidid
