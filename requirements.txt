@@ -23,7 +23,7 @@ speedtest-cli
 spotipy
 tgcrypto
 unidecode
-uvloop
+uvloop==0.21.0
 yt-dlp[default]
 youtube-search
 youtube-search-python
