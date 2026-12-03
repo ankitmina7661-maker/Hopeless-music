@@ -1,0 +1,28 @@
+name: Arrange folders
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  arrange:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move files into folders
+        run: |
+          python3 - <<'PY'
+          import os
+          for name in sorted(os.listdir(".")):
+              if os.path.isfile(name) and "--" in name:
+                  parts = name.split("--")
+                  folder = os.path.join(*parts[:-1])
+                  os.makedirs(folder, exist_ok=True)
+                  os.replace(name, os.path.join(folder, parts[-1]))
+                  print("moved", name, "->", os.path.join(folder, parts[-1]))
+          PY
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Arrange folders" || echo "nothing to commit"
+          git push
